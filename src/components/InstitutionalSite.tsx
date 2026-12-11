@@ -11,12 +11,15 @@ import {
   Sun,
   Moon,
 } from 'lucide-react';
+import { AnimatePresence, LayoutGroup, MotionConfig, motion } from 'motion/react';
 import { APP_CONFIG, type GalleryItem } from '../../shared/appConfig.ts';
 import type { AppTheme } from '../App.tsx';
 import { BrandMark } from './BrandMark.tsx';
 import { SafeImage } from './SafeImage.tsx';
 import { ConsultantModal } from './ConsultantModal.tsx';
 import { ScrollReveal } from './ScrollReveal.tsx';
+
+let hasPlayedHeroSplash = false;
 
 interface InstitutionalSiteProps {
   theme: AppTheme;
@@ -77,6 +80,40 @@ export const InstitutionalSite: React.FC<InstitutionalSiteProps> = ({
   const [consultantPrompt, setConsultantPrompt] = useState<string | undefined>(undefined);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  // Morphic Framer Motion Splash Screen -> Hero Photo state
+  const [showSplash, setShowSplash] = useState<boolean>(() => {
+    if (hasPlayedHeroSplash) return false;
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ) {
+      hasPlayedHeroSplash = true;
+      return false;
+    }
+    return true;
+  });
+
+  useEffect(() => {
+    if (!showSplash) {
+      document.body.style.overflow = '';
+      return;
+    }
+    document.body.style.overflow = 'hidden';
+    const timer = window.setTimeout(() => {
+      hasPlayedHeroSplash = true;
+      setShowSplash(false);
+    }, 1700);
+    return () => {
+      window.clearTimeout(timer);
+      document.body.style.overflow = '';
+    };
+  }, [showSplash]);
+
+  const dismissSplash = () => {
+    hasPlayedHeroSplash = true;
+    setShowSplash(false);
+  };
+
   // Auto-scroll testimonial carousel state
   const [activeTestimonialIdx, setActiveTestimonialIdx] = useState(0);
   const [isTestimonialPaused, setIsTestimonialPaused] = useState(false);
@@ -132,8 +169,101 @@ export const InstitutionalSite: React.FC<InstitutionalSiteProps> = ({
   };
 
   return (
-    <div className="min-h-screen w-full overflow-x-clip bg-[#F8FAFC] dark:bg-[#0F172A] text-[#1B263B] dark:text-[#F8FAFC] transition-colors duration-200">
-      {/* 1. Top Navigation Bar — Exact Requested Nav Items + Theme Switch + Portal CTA */}
+    <MotionConfig reducedMotion="user">
+      <LayoutGroup>
+        <div className="min-h-screen w-full overflow-x-clip bg-[#F8FAFC] dark:bg-[#0F172A] text-[#1B263B] dark:text-[#F8FAFC] transition-colors duration-200">
+          {/* Morphic Framer Motion Splash Screen Overlay -> Morphs directly into Hero Photo */}
+          <AnimatePresence>
+            {showSplash && (
+              <motion.div
+                key="hero-morphic-splash"
+                initial={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+                className="fixed inset-0 z-50 bg-[#0F172A] text-white flex flex-col items-center justify-center p-6 overflow-hidden"
+                role="presentation"
+              >
+                {/* Skip Button */}
+                <button
+                  type="button"
+                  onClick={dismissSplash}
+                  className="absolute top-5 right-5 z-20 px-4 min-h-[44px] text-xs font-semibold uppercase tracking-widest border border-[#2D3B55] text-[#CBD5E1] hover:border-[#D4AF37] hover:text-[#D4AF37] transition-colors cursor-pointer"
+                >
+                  Lewati
+                </button>
+
+                {/* Ambient morphic gold/navy aura behind splash visual */}
+                <motion.div
+                  aria-hidden="true"
+                  animate={{
+                    scale: [0.92, 1.08, 1],
+                    opacity: [0.22, 0.42, 0.28],
+                    borderRadius: [
+                      '42% 58% 63% 37% / 41% 48% 52% 59%',
+                      '58% 42% 38% 62% / 56% 36% 64% 44%',
+                      '46% 54% 50% 50% / 44% 56% 44% 56%',
+                    ],
+                  }}
+                  transition={{ duration: 1.6, ease: [0.16, 1, 0.3, 1] }}
+                  className="absolute w-72 h-72 sm:w-96 sm:h-96 bg-[#D4AF37]/20 blur-3xl pointer-events-none"
+                />
+
+                {/* Morphic Photo Frame shared via layoutId with Hero Banner */}
+                <div className="relative z-10 flex flex-col items-center text-center max-w-xl w-full">
+                  <motion.div
+                    layoutId="hero-morphic-photo"
+                    initial={{
+                      scale: 0.82,
+                      opacity: 0,
+                      borderRadius: '38% 62% 60% 40% / 46% 36% 64% 54%',
+                    }}
+                    animate={{
+                      scale: [0.86, 1.03, 1],
+                      opacity: 1,
+                      borderRadius: [
+                        '38% 62% 60% 40% / 46% 36% 64% 54%',
+                        '58% 42% 36% 64% / 38% 58% 42% 62%',
+                        '36% 64% 48% 52% / 56% 44% 56% 44%',
+                        '20px',
+                      ],
+                    }}
+                    transition={{
+                      duration: 1.45,
+                      ease: [0.16, 1, 0.3, 1],
+                      layout: { duration: 0.9, ease: [0.16, 1, 0.3, 1] },
+                    }}
+                    className="w-60 h-44 sm:w-96 sm:h-60 overflow-hidden border-2 border-[#D4AF37]/75 bg-[#1B263B] shadow-2xl"
+                  >
+                    <SafeImage
+                      src={APP_CONFIG.heroImage}
+                      alt={`Suasana pembelajaran santri di ${APP_CONFIG.brandName}`}
+                      title={APP_CONFIG.brandName}
+                      className="w-full h-full object-cover"
+                    />
+                  </motion.div>
+
+                  <motion.div
+                    initial={{ opacity: 0, y: 18 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.25, duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+                    className="mt-8 space-y-2.5 px-2"
+                  >
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#D4AF37]">
+                      {APP_CONFIG.businessType}
+                    </p>
+                    <p className="text-2xl sm:text-4xl font-bold tracking-[-0.03em] text-white">
+                      LPQ Insan Al Mukaromah
+                    </p>
+                    <p className="text-sm sm:text-base font-medium text-[#CBD5E1]">
+                      {APP_CONFIG.tagline}
+                    </p>
+                  </motion.div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* 1. Top Navigation Bar — Exact Requested Nav Items + Theme Switch + Portal CTA */}
       <header className="sticky top-0 z-40 bg-[#F8FAFC]/95 dark:bg-[#0F172A]/95 backdrop-blur-sm border-b border-[#E2E8F0] dark:border-[#2D3B55]">
         <div className="max-w-[1400px] mx-auto px-4 sm:px-6 min-h-[68px] py-2 flex items-center justify-between gap-4 xl:gap-6">
           <a
@@ -313,10 +443,13 @@ export const InstitutionalSite: React.FC<InstitutionalSiteProps> = ({
                 {APP_CONFIG.businessType} · Cibiru Wetan, Bandung
               </p>
               <h1 className="text-4xl sm:text-6xl lg:text-7xl font-bold tracking-[-0.03em] leading-[1.05] text-[#1B263B] dark:text-white text-balance">
-                Insan Al Mukaromah
+                LPQ Insan Al Mukaromah
               </h1>
               <p className="mt-4 sm:mt-5 text-base sm:text-xl font-medium text-[#1B263B] dark:text-slate-200">
                 {APP_CONFIG.tagline}
+              </p>
+              <p className="mt-2.5 text-xs sm:text-sm font-medium text-[#475569] dark:text-slate-300 font-['Plus_Jakarta_Sans','Helvetica_Neue',sans-serif]">
+                Terdaftar Resmi Kemenag RI | NSLPQ: 411232040771 | Izin Operasional: 268/ 2026
               </p>
             </div>
 
@@ -344,24 +477,45 @@ export const InstitutionalSite: React.FC<InstitutionalSiteProps> = ({
             </div>
           </div>
 
-          {/* Wide Editorial Hero Image */}
+          {/* Wide Editorial Hero Image with Morphic Framer Motion Reveal */}
           <div className="py-10 sm:py-12 border-b border-[#E2E8F0] dark:border-[#2D3B55]">
-            <div className="group overflow-hidden bg-slate-200 dark:bg-[#1B263B] aspect-[16/9] max-h-[540px] w-full border border-[#E2E8F0] dark:border-[#2D3B55]">
-              <SafeImage
-                src={APP_CONFIG.heroImage}
-                alt={`Suasana pembelajaran santri di ${APP_CONFIG.brandName}`}
-                title={APP_CONFIG.brandName}
-                className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
+            {showSplash ? (
+              <div
+                aria-hidden="true"
+                className="aspect-[16/9] max-h-[540px] w-full border border-[#E2E8F0] dark:border-[#2D3B55] bg-slate-200 dark:bg-[#1B263B] opacity-0"
               />
-            </div>
-            <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#475569] dark:text-slate-300">
-              <span className="uppercase tracking-widest font-medium text-[#1B263B] dark:text-white">
-                Pembinaan Harian Terpadu · Talaqqi Iqra’, Tahfidz & Madrasah Diniyah
-              </span>
-              <span className="font-mono tabular-nums">
-                4 Jalur Pembinaan · 5 Aspek Tahfidz · Rapor Digital
-              </span>
-            </div>
+            ) : (
+              <motion.div
+                layoutId="hero-morphic-photo"
+                initial={{
+                  borderRadius: '44% 56% 52% 48% / 46% 42% 58% 54%',
+                  scale: 0.985,
+                }}
+                animate={{
+                  borderRadius: '0px',
+                  scale: 1,
+                }}
+                transition={{
+                  duration: 1.05,
+                  ease: [0.16, 1, 0.3, 1],
+                  layout: { duration: 0.9, ease: [0.16, 1, 0.3, 1] },
+                }}
+                className="group overflow-hidden bg-slate-200 dark:bg-[#1B263B] aspect-[16/9] max-h-[540px] w-full border border-[#E2E8F0] dark:border-[#2D3B55]"
+              >
+                <motion.div
+                  animate={{ scale: [1, 1.035, 1] }}
+                  transition={{ duration: 16, repeat: Infinity, ease: 'easeInOut' }}
+                  className="w-full h-full"
+                >
+                  <SafeImage
+                    src={APP_CONFIG.heroImage}
+                    alt={`Suasana pembelajaran santri di ${APP_CONFIG.brandName}`}
+                    title={APP_CONFIG.brandName}
+                    className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
+                  />
+                </motion.div>
+              </motion.div>
+            )}
           </div>
 
           {/* 4 Stacked Horizontal Program Rows in 12-Column Swiss Grid */}
@@ -1139,6 +1293,8 @@ export const InstitutionalSite: React.FC<InstitutionalSiteProps> = ({
         initialPrompt={consultantPrompt}
         onClose={() => setConsultantOpen(false)}
       />
-    </div>
+        </div>
+      </LayoutGroup>
+    </MotionConfig>
   );
 };

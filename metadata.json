@@ -1,0 +1,6 @@
+{
+  "name": "Insan Al Mukaromah",
+  "description": "Lembaga Pendidikan Al Qur’an Insan Al Mukaromah — Taqwa, Cerdas, Berakhlak Mulia. Portal resmi lembaga, Konsultan Pendidikan AI, serta Academic Management System (AMS) terpadu.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

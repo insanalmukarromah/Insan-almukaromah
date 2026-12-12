@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { X, Send, MessageSquare, ArrowUpRight, Loader2 } from 'lucide-react';
-import { APP_CONFIG } from '../../shared/appConfig.ts';
+import { APP_CONFIG, type SiteContentConfig } from '../../shared/appConfig.ts';
 
 interface ChatMessage {
   role: 'user' | 'model';
@@ -10,6 +10,7 @@ interface ChatMessage {
 interface ConsultantModalProps {
   isOpen: boolean;
   initialPrompt?: string;
+  siteConfig?: SiteContentConfig;
   onClose: () => void;
 }
 
@@ -22,12 +23,13 @@ const STARTER_QUESTIONS = [
 export const ConsultantModal: React.FC<ConsultantModalProps> = ({
   isOpen,
   initialPrompt,
+  siteConfig = APP_CONFIG,
   onClose,
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       role: 'model',
-      text: `Assalamu'alaikum warahmatullahi wabarakatuh. Saya Konsultan Pendidikan ${APP_CONFIG.brandName}. Silakan sampaikan usia calon santri, kemampuan bacaan Al-Qur'an saat ini, atau informasi program yang ingin Anda ketahui.`,
+      text: `Assalamu'alaikum warahmatullahi wabarakatuh. Saya Konsultan Pendidikan ${siteConfig.brandName}. Silakan sampaikan usia calon santri, kemampuan bacaan Al-Qur'an saat ini, atau informasi program yang ingin Anda ketahui.`,
     },
   ]);
   const [input, setInput] = useState('');
@@ -104,7 +106,7 @@ export const ConsultantModal: React.FC<ConsultantModalProps> = ({
             </div>
             <div className="min-w-0">
               <h2 id="consultant-modal-title" className="text-sm font-semibold text-white truncate">
-                Konsultan Pendidikan {APP_CONFIG.brandName}
+                Konsultan Pendidikan {siteConfig.brandName}
               </h2>
               <p className="text-xs text-slate-300 truncate">
                 Rekomendasi kelas Iqra’, Tahfidz, dan jadwal observasi santri
@@ -201,14 +203,14 @@ export const ConsultantModal: React.FC<ConsultantModalProps> = ({
         <div className="px-4 sm:px-6 py-2.5 bg-[#F8FAFC] dark:bg-[#0F172A] border-t border-[#E2E8F0] dark:border-[#2D3B55] flex flex-wrap items-center justify-between gap-2 text-xs text-[#475569] dark:text-slate-300 shrink-0">
           <span>Pendaftaran & jadwal observasi offline</span>
           <a
-            href={`https://wa.me/${APP_CONFIG.contact.whatsapp}?text=${encodeURIComponent(
-              `Assalamu'alaikum, saya ingin berkonsultasi mengenai pendaftaran santri di ${APP_CONFIG.brandName}.`
+            href={`https://wa.me/${siteConfig.contact.whatsapp}?text=${encodeURIComponent(
+              `Assalamu'alaikum, saya ingin berkonsultasi mengenai pendaftaran santri di ${siteConfig.brandName}.`
             )}`}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1 font-semibold text-[#1B263B] dark:text-[#D4AF37] hover:underline whitespace-nowrap"
           >
-            <span>WhatsApp {APP_CONFIG.contact.whatsappDisplay}</span>
+            <span>WhatsApp {siteConfig.contact.whatsappDisplay}</span>
             <ArrowUpRight className="w-3.5 h-3.5" />
           </a>
         </div>

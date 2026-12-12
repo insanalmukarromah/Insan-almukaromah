@@ -9,7 +9,8 @@ interface SafeImageProps {
 }
 
 export const SafeImage: React.FC<SafeImageProps> = ({ src, alt, title, className = '' }) => {
-  const [hasError, setHasError] = useState(false);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const hasError = !src || failedSrc === src;
 
   if (hasError) {
     return (
@@ -50,7 +51,7 @@ export const SafeImage: React.FC<SafeImageProps> = ({ src, alt, title, className
       src={src}
       alt={alt}
       referrerPolicy="no-referrer"
-      onError={() => setHasError(true)}
+      onError={() => setFailedSrc(src)}
       className={className}
     />
   );

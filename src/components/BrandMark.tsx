@@ -4,10 +4,18 @@ import { APP_CONFIG } from '../../shared/appConfig.ts';
 interface BrandMarkProps {
   variant?: 'light' | 'dark' | 'auto';
   size?: 'sm' | 'md';
+  logoPath?: string;
+  brandName?: string;
 }
 
-export const BrandMark: React.FC<BrandMarkProps> = ({ variant = 'auto', size = 'md' }) => {
-  const [imgFailed, setImgFailed] = useState(false);
+export const BrandMark: React.FC<BrandMarkProps> = ({
+  variant = 'auto',
+  size = 'md',
+  logoPath = APP_CONFIG.logoPath,
+  brandName = APP_CONFIG.brandName,
+}) => {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const imgFailed = !logoPath || failedSrc === logoPath;
 
   const iconDimension = size === 'sm' ? 'w-8 h-8' : 'w-9 h-9';
   const textColor =
@@ -22,10 +30,10 @@ export const BrandMark: React.FC<BrandMarkProps> = ({ variant = 'auto', size = '
     <span className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 select-none">
       {!imgFailed ? (
         <img
-          src={APP_CONFIG.logoPath}
-          alt={`Logo ${APP_CONFIG.brandName}`}
+          src={logoPath}
+          alt={`Logo ${brandName}`}
           referrerPolicy="no-referrer"
-          onError={() => setImgFailed(true)}
+          onError={() => setFailedSrc(logoPath)}
           className={`${iconDimension} object-contain shrink-0`}
         />
       ) : (
@@ -53,7 +61,7 @@ export const BrandMark: React.FC<BrandMarkProps> = ({ variant = 'auto', size = '
         </svg>
       )}
       <span className={`font-bold tracking-tight ${textSize} ${textColor} whitespace-nowrap`}>
-        {APP_CONFIG.brandName}
+        {brandName}
       </span>
     </span>
   );

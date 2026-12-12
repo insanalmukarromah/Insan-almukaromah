@@ -1,4 +1,12 @@
-export type UserRole = 'admin' | 'guru' | 'wali_kelas' | 'siswa';
+import type { BlogPost } from './appConfig.ts';
+
+export type UserRole =
+  | 'admin'
+  | 'kepala_madrasah'
+  | 'guru_mapel'
+  | 'guru_tahfidz'
+  | 'wali_kelas'
+  | 'santri';
 
 export type AttendanceStatus = 'Hadir' | 'Izin' | 'Sakit' | 'Alpha' | 'Terlambat';
 export type EvaluationStatus = 'Lancar' | 'Belum Lancar' | 'Diulangi';
@@ -10,9 +18,11 @@ export interface ActiveSessionUser {
   name: string;
   role: UserRole;
   title: string;
+  avatar: string;
   linkedTeacherId?: string;
   linkedStudentId?: string;
   linkedClassId?: string;
+  linkedSubjectIds?: string[];
 }
 
 export interface Teacher {
@@ -30,6 +40,7 @@ export interface Teacher {
   subjectIds: string[];
   homeroomClassId: string | null;
   joinedDate: string;
+  avatar?: string;
 }
 
 export interface Student {
@@ -48,6 +59,7 @@ export interface Student {
   status: 'Aktif' | 'Cuti' | 'Lulus';
   classId: string;
   tahfidzProgramId: string;
+  avatar?: string;
 }
 
 export interface Classroom {
@@ -153,6 +165,18 @@ export interface TahfidzRecord {
   note: string;
 }
 
+export interface RegistrationLead {
+  id: string;
+  submittedAt: string;
+  guardianName: string;
+  guardianPhone: string;
+  address: string;
+  email: string;
+  studentName: string;
+  studentAge: string;
+  status: 'Baru' | 'Dihubungi' | 'Terjadwal Observasi' | 'Diterima';
+}
+
 export interface AnnouncementItem {
   id: string;
   title: string;
@@ -183,9 +207,38 @@ export interface AmsDatabaseState {
   tahfidzRecords: TahfidzRecord[];
   announcements: AnnouncementItem[];
   auditLogs: AuditLogItem[];
+  blogs?: BlogPost[];
+  leads?: RegistrationLead[];
 }
 
-export function calculateFinalGrade(g: Pick<GradeRecord, 'dailyScore' | 'taskScore' | 'utsScore' | 'uasScore'>): number {
+export const ROLE_LABELS: Record<UserRole, string> = {
+  admin: 'Admin',
+  kepala_madrasah: 'Kepala Madrasah',
+  guru_mapel: 'Guru Mata Pelajaran',
+  guru_tahfidz: 'Guru Tahfidz',
+  wali_kelas: 'Wali Kelas',
+  santri: 'Santri',
+};
+
+export function normalizeLegacyRole(role: string): UserRole {
+  if (role === 'siswa') return 'santri';
+  if (role === 'guru') return 'guru_mapel';
+  if (
+    role === 'admin' ||
+    role === 'kepala_madrasah' ||
+    role === 'guru_mapel' ||
+    role === 'guru_tahfidz' ||
+    role === 'wali_kelas' ||
+    role === 'santri'
+  ) {
+    return role;
+  }
+  return 'santri';
+}
+
+export function calculateFinalGrade(
+  g: Pick<GradeRecord, 'dailyScore' | 'taskScore' | 'utsScore' | 'uasScore'>
+): number {
   const raw = g.dailyScore * 0.3 + g.taskScore * 0.2 + g.utsScore * 0.2 + g.uasScore * 0.3;
   return Math.round(raw * 10) / 10;
 }

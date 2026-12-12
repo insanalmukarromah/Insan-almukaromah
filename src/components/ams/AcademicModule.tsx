@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Calendar, Check, Download, Plus, Printer, X } from 'lucide-react';
+import { Calendar, Check, Download, Pencil, Plus, Printer, Trash2, X } from 'lucide-react';
 import {
   type ActiveSessionUser,
   type AmsDatabaseState,
@@ -33,13 +33,24 @@ export const AcademicModule: React.FC<AcademicModuleProps> = ({
   const [attDate, setAttDate] = useState<string>('2026-07-18');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
-  // Grade filter & edit modal
+  // Grade filter, add & edit modal
   const [gradeClassFilter, setGradeClassFilter] = useState<string>('all');
   const [gradeSubjectFilter, setGradeSubjectFilter] = useState<string>('all');
   const [editingGrade, setEditingGrade] = useState<GradeRecord | null>(null);
+  const [addGradeOpen, setAddGradeOpen] = useState(false);
+  const [newGradeForm, setNewGradeForm] = useState({
+    studentId: db.students[0]?.id ?? 's-1',
+    subjectId: db.subjects[0]?.id ?? 'sub-1',
+    dailyScore: 85,
+    taskScore: 85,
+    utsScore: 84,
+    uasScore: 86,
+    teacherNote: 'Capaian pembelajaran baik dan konsisten.',
+  });
 
-  // Schedule add modal
+  // Schedule add / edit modal
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
+  const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
   const [scheduleForm, setScheduleForm] = useState<Omit<ScheduleItem, 'id'>>({
     day: 'Senin',
     timeSlot: '15:30 - 16:30',
@@ -55,22 +66,23 @@ export const AcademicModule: React.FC<AcademicModuleProps> = ({
   const getTeacherName = (id: string) => db.teachers.find((t) => t.id === id)?.fullName ?? '-';
 
   const classStudents = db.students.filter((s) => {
-    if (currentUser.role === 'siswa' && currentUser.linkedStudentId) {
+    if (currentUser.role === 'santri' && currentUser.linkedStudentId) {
       return s.id === currentUser.linkedStudentId;
     }
     return s.classId === attClassId;
   });
 
-  const getStudentAttendanceStatus = (studentId: string): AttendanceStatus => {
-    const found = db.attendance.find(
+  const getStudentAttendanceRecord = (studentId: string) =>
+    db.attendance.find(
       (a) =>
         a.studentId === studentId &&
         a.classId === attClassId &&
         a.subjectId === attSubjectId &&
         a.date === attDate
     );
-    return found?.status ?? 'Hadir';
-  };
+
+  const getStudentAttendanceStatus = (studentId: string): AttendanceStatus =>
+    getStudentAttendanceRecord(studentId)?.status ?? 'Hadir';
 
   const setStudentAttendance = (studentId: string, status: AttendanceStatus) => {
     if (!perms.canInputAttendance) return;
@@ -101,8 +113,19 @@ export const AcademicModule: React.FC<AcademicModuleProps> = ({
     setTimeout(() => setSavedNotice(null), 2500);
   };
 
+  const deleteAttendanceRecord = (recordId: string, studentName: string) => {
+    if (!perms.canDeleteAttendance) return;
+    onUpdateDb(
+      (prev) => ({
+        ...prev,
+        attendance: prev.attendance.filter((a) => a.id !== recordId),
+      }),
+      `Menghapus entri absensi ${studentName} tanggal ${attDate}`
+    );
+  };
+
   const visibleGrades = db.grades.filter((g) => {
-    if (currentUser.role === 'siswa' && currentUser.linkedStudentId) {
+    if (currentUser.role === 'santri' && currentUser.linkedStudentId) {
       if (g.studentId !== currentUser.linkedStudentId) return false;
     }
     if (gradeClassFilter !== 'all') {
@@ -113,9 +136,21 @@ export const AcademicModule: React.FC<AcademicModuleProps> = ({
     return true;
   });
 
+  const canEditSpecificGrade = (grade: GradeRecord): boolean => {
+    if (perms.canCrudGrades) return true;
+    if (currentUser.role === 'wali_kelas') return true;
+    if (currentUser.role === 'guru_mapel') {
+      if (currentUser.linkedSubjectIds && currentUser.linkedSubjectIds.length > 0) {
+        return currentUser.linkedSubjectIds.includes(grade.subjectId);
+      }
+      return true;
+    }
+    return false;
+  };
+
   const saveGradeEdit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingGrade) return;
+    if (!editingGrade || !perms.canInputGrades) return;
     onUpdateDb(
       (prev) => ({
         ...prev,
@@ -124,6 +159,43 @@ export const AcademicModule: React.FC<AcademicModuleProps> = ({
       `Memperbarui nilai ${getStudentName(editingGrade.studentId)} (${getSubject(editingGrade.subjectId)?.name})`
     );
     setEditingGrade(null);
+  };
+
+  const handleAddGrade = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!perms.canCrudGrades) return;
+    const record: GradeRecord = {
+      id: `grd-${Date.now()}`,
+      studentId: newGradeForm.studentId,
+      subjectId: newGradeForm.subjectId,
+      semester: 'Ganjil',
+      academicYear: '2026/2027',
+      dailyScore: newGradeForm.dailyScore,
+      taskScore: newGradeForm.taskScore,
+      utsScore: newGradeForm.utsScore,
+      uasScore: newGradeForm.uasScore,
+      practiceScore: newGradeForm.dailyScore,
+      projectScore: newGradeForm.taskScore,
+      attitude: 'Sangat Baik',
+      validatedByHomeroom: false,
+      teacherNote: newGradeForm.teacherNote || 'Capaian pembelajaran baik.',
+    };
+    onUpdateDb(
+      (prev) => ({ ...prev, grades: [...prev.grades, record] }),
+      `Menambahkan nilai ${getStudentName(record.studentId)} (${getSubject(record.subjectId)?.name})`
+    );
+    setAddGradeOpen(false);
+  };
+
+  const deleteGrade = (id: string, studentName: string) => {
+    if (!perms.canCrudGrades) return;
+    onUpdateDb(
+      (prev) => ({
+        ...prev,
+        grades: prev.grades.filter((g) => g.id !== id),
+      }),
+      `Menghapus nilai santri ${studentName}`
+    );
   };
 
   const toggleValidateGrade = (gradeId: string) => {
@@ -135,23 +207,73 @@ export const AcademicModule: React.FC<AcademicModuleProps> = ({
           g.id === gradeId ? { ...g, validatedByHomeroom: !g.validatedByHomeroom } : g
         ),
       }),
-      'Validasi nilai oleh Wali Kelas'
+      'Validasi nilai oleh Wali Kelas / Pimpinan'
     );
   };
 
-  const addSchedule = (e: React.FormEvent) => {
+  const openAddSchedule = () => {
+    setEditingScheduleId(null);
+    setScheduleForm({
+      day: 'Senin',
+      timeSlot: '15:30 - 16:30',
+      subjectId: db.subjects[0]?.id ?? 'sub-1',
+      teacherId: db.teachers[0]?.id ?? 't-1',
+      classId: db.classes[0]?.id ?? 'c-1',
+      room: 'Aula Al-Mukaromah 1',
+    });
+    setScheduleModalOpen(true);
+  };
+
+  const openEditSchedule = (sch: ScheduleItem) => {
+    setEditingScheduleId(sch.id);
+    setScheduleForm({
+      day: sch.day,
+      timeSlot: sch.timeSlot,
+      subjectId: sch.subjectId,
+      teacherId: sch.teacherId,
+      classId: sch.classId,
+      room: sch.room,
+    });
+    setScheduleModalOpen(true);
+  };
+
+  const saveSchedule = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!perms.canEditSchedule) return;
+    if (editingScheduleId) {
+      onUpdateDb(
+        (prev) => ({
+          ...prev,
+          schedules: prev.schedules.map((s) =>
+            s.id === editingScheduleId ? { id: s.id, ...scheduleForm } : s
+          ),
+        }),
+        `Memperbarui jadwal ${scheduleForm.day} ${scheduleForm.timeSlot}`
+      );
+    } else {
+      onUpdateDb(
+        (prev) => ({
+          ...prev,
+          schedules: [
+            ...prev.schedules,
+            { id: `sch-${Date.now()}`, ...scheduleForm },
+          ],
+        }),
+        `Menambahkan jadwal ${scheduleForm.day} ${scheduleForm.timeSlot}`
+      );
+    }
+    setScheduleModalOpen(false);
+  };
+
+  const deleteSchedule = (id: string, label: string) => {
+    if (!perms.canEditSchedule) return;
     onUpdateDb(
       (prev) => ({
         ...prev,
-        schedules: [
-          ...prev.schedules,
-          { id: `sch-${Date.now()}`, ...scheduleForm },
-        ],
+        schedules: prev.schedules.filter((s) => s.id !== id),
       }),
-      `Menambahkan jadwal ${scheduleForm.day} ${scheduleForm.timeSlot}`
+      `Menghapus jadwal ${label}`
     );
-    setScheduleModalOpen(false);
   };
 
   const exportGradesCsv = () => {
@@ -192,7 +314,7 @@ export const AcademicModule: React.FC<AcademicModuleProps> = ({
         <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-[#0F172A] rounded-lg w-full lg:w-auto">
           {(
             [
-              { id: 'absensi', label: 'Absensi Siswa' },
+              { id: 'absensi', label: 'Absensi Santri' },
               { id: 'nilai', label: 'Buku Nilai & Rekap' },
               { id: 'jadwal', label: 'Jadwal Pelajaran' },
             ] as Array<{ id: AcademicTab; label: string }>
@@ -213,7 +335,7 @@ export const AcademicModule: React.FC<AcademicModuleProps> = ({
         </div>
       </div>
 
-      {/* TAB 1: ABSENSI SISWA */}
+      {/* TAB 1: ABSENSI SANTRI */}
       {activeTab === 'absensi' && (
         <div className="bg-white dark:bg-[#1B263B] border border-slate-200 dark:border-[#2D3B55] rounded-xl p-5 sm:p-6 space-y-5">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -284,12 +406,16 @@ export const AcademicModule: React.FC<AcademicModuleProps> = ({
               <tbody className="divide-y divide-slate-100 dark:divide-[#2D3B55]">
                 {classStudents.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                    <td
+                      colSpan={perms.canInputAttendance ? 4 : 3}
+                      className="py-8 text-center text-xs text-slate-500 dark:text-slate-400"
+                    >
                       Tidak ada santri terdaftar pada kelas ini.
                     </td>
                   </tr>
                 ) : (
                   classStudents.map((st) => {
+                    const existingRecord = getStudentAttendanceRecord(st.id);
                     const status = getStudentAttendanceStatus(st.id);
                     return (
                       <tr key={st.id} className="hover:bg-slate-50 dark:hover:bg-[#0F172A]/60">
@@ -321,6 +447,16 @@ export const AcademicModule: React.FC<AcademicModuleProps> = ({
                                   {opt}
                                 </button>
                               ))}
+                              {perms.canDeleteAttendance && existingRecord && (
+                                <button
+                                  type="button"
+                                  onClick={() => deleteAttendanceRecord(existingRecord.id, st.name)}
+                                  title="Hapus entri presensi"
+                                  className="p-1.5 text-slate-400 hover:text-red-500 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                           </td>
                         )}
@@ -365,16 +501,28 @@ export const AcademicModule: React.FC<AcademicModuleProps> = ({
               </select>
             </div>
 
-            {perms.canExportReports && (
-              <button
-                type="button"
-                onClick={exportGradesCsv}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[42px] text-xs font-semibold bg-white dark:bg-[#0F172A] border border-slate-300 dark:border-[#2D3B55] text-[#1B263B] dark:text-white rounded-lg hover:border-[#1B263B] dark:hover:border-[#D4AF37] cursor-pointer whitespace-nowrap w-full md:w-auto"
-              >
-                <Download className="w-3.5 h-3.5 shrink-0" />
-                <span>Export Rekap Nilai (CSV)</span>
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {perms.canExportReports && (
+                <button
+                  type="button"
+                  onClick={exportGradesCsv}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[42px] text-xs font-semibold bg-white dark:bg-[#0F172A] border border-slate-300 dark:border-[#2D3B55] text-[#1B263B] dark:text-white rounded-lg hover:border-[#1B263B] dark:hover:border-[#D4AF37] cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  <span>Export Rekap Nilai (CSV)</span>
+                </button>
+              )}
+              {perms.canCrudGrades && (
+                <button
+                  type="button"
+                  onClick={() => setAddGradeOpen(true)}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[42px] text-xs font-semibold bg-[#1B263B] dark:bg-[#D4AF37] text-white dark:text-[#0F172A] rounded-lg cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span>Tambah Nilai</span>
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="bg-white dark:bg-[#1B263B] border border-slate-200 dark:border-[#2D3B55] rounded-xl overflow-hidden">
@@ -390,7 +538,9 @@ export const AcademicModule: React.FC<AcademicModuleProps> = ({
                     <th className="py-3 px-3 font-medium text-right">UAS 30%</th>
                     <th className="py-3 px-4 font-medium text-right">Nilai Akhir</th>
                     <th className="py-3 px-4 font-medium">Predikat & KKM</th>
-                    <th className="py-3 px-4 font-medium text-right">Aksi</th>
+                    {(perms.canInputGrades || perms.canValidateGrades) && (
+                      <th className="py-3 px-4 font-medium text-right">Aksi</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-[#2D3B55]">
@@ -438,30 +588,42 @@ export const AcademicModule: React.FC<AcademicModuleProps> = ({
                             {passed ? `Lulus KKM (${kkm})` : `Di Bawah KKM (${kkm})`}
                           </span>
                         </td>
-                        <td className="py-3 px-4 text-right whitespace-nowrap space-x-3">
-                          {perms.canInputGrades && (
-                            <button
-                              type="button"
-                              onClick={() => setEditingGrade(g)}
-                              className="text-xs font-semibold text-[#1B263B] dark:text-[#D4AF37] hover:text-[#B59024] dark:hover:text-white cursor-pointer"
-                            >
-                              Input Nilai
-                            </button>
-                          )}
-                          {perms.canValidateGrades && (
-                            <button
-                              type="button"
-                              onClick={() => toggleValidateGrade(g.id)}
-                              className={`text-xs font-medium cursor-pointer ${
-                                g.validatedByHomeroom
-                                  ? 'text-emerald-700 dark:text-emerald-400'
-                                  : 'text-amber-700 dark:text-amber-400'
-                              }`}
-                            >
-                              {g.validatedByHomeroom ? 'Tervalidasi' : 'Validasi'}
-                            </button>
-                          )}
-                        </td>
+                        {(perms.canInputGrades || perms.canValidateGrades) && (
+                          <td className="py-3 px-4 text-right whitespace-nowrap space-x-3">
+                            {perms.canInputGrades && canEditSpecificGrade(g) && (
+                              <button
+                                type="button"
+                                onClick={() => setEditingGrade(g)}
+                                className="text-xs font-semibold text-[#1B263B] dark:text-[#D4AF37] hover:text-[#B59024] dark:hover:text-white cursor-pointer"
+                              >
+                                Input Nilai
+                              </button>
+                            )}
+                            {perms.canValidateGrades && (
+                              <button
+                                type="button"
+                                onClick={() => toggleValidateGrade(g.id)}
+                                className={`text-xs font-medium cursor-pointer ${
+                                  g.validatedByHomeroom
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : 'text-amber-700 dark:text-amber-400'
+                                }`}
+                              >
+                                {g.validatedByHomeroom ? 'Tervalidasi' : 'Validasi'}
+                              </button>
+                            )}
+                            {perms.canCrudGrades && (
+                              <button
+                                type="button"
+                                onClick={() => deleteGrade(g.id, getStudentName(g.studentId))}
+                                title="Hapus nilai"
+                                className="text-slate-400 hover:text-red-500 cursor-pointer align-middle"
+                              >
+                                <Trash2 className="w-3.5 h-3.5 inline" />
+                              </button>
+                            )}
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
@@ -492,7 +654,7 @@ export const AcademicModule: React.FC<AcademicModuleProps> = ({
               {perms.canEditSchedule && (
                 <button
                   type="button"
-                  onClick={() => setScheduleModalOpen(true)}
+                  onClick={openAddSchedule}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-semibold bg-[#1B263B] dark:bg-[#D4AF37] text-white dark:text-[#0F172A] rounded-lg cursor-pointer whitespace-nowrap"
                 >
                   <Plus className="w-3.5 h-3.5 shrink-0" />
@@ -512,6 +674,7 @@ export const AcademicModule: React.FC<AcademicModuleProps> = ({
                   <th className="py-3 px-4 font-medium">Kelas</th>
                   <th className="py-3 px-4 font-medium">Guru Pengampu</th>
                   <th className="py-3 px-4 font-medium">Ruangan</th>
+                  {perms.canEditSchedule && <th className="py-3 px-4 font-medium text-right">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-[#2D3B55]">
@@ -533,10 +696,172 @@ export const AcademicModule: React.FC<AcademicModuleProps> = ({
                       {getTeacherName(sch.teacherId)}
                     </td>
                     <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-400">{sch.room}</td>
+                    {perms.canEditSchedule && (
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => openEditSchedule(sch)}
+                          className="p-1.5 text-slate-500 dark:text-slate-300 hover:text-[#1B263B] dark:hover:text-[#D4AF37] cursor-pointer"
+                          title="Edit jadwal"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteSchedule(sch.id, `${sch.day} ${sch.timeSlot}`)}
+                          className="p-1.5 text-slate-500 dark:text-slate-300 hover:text-red-600 cursor-pointer ml-1"
+                          title="Hapus jadwal"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Add New Grade (Admin & Kepala Madrasah) */}
+      {addGradeOpen && perms.canCrudGrades && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/65 p-4">
+          <div className="bg-white dark:bg-[#1B263B] border border-slate-200 dark:border-[#2D3B55] rounded-xl max-w-md w-full max-h-[92dvh] overflow-y-auto p-6 shadow-xl">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-[#2D3B55]">
+              <h3 className="text-base font-bold text-[#1B263B] dark:text-white">
+                Tambah Entri Nilai Santri
+              </h3>
+              <button
+                type="button"
+                onClick={() => setAddGradeOpen(false)}
+                className="text-slate-400 hover:text-[#1B263B] dark:hover:text-white p-1.5 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleAddGrade} className="mt-4 space-y-3 text-sm">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                  Santri
+                </label>
+                <select
+                  value={newGradeForm.studentId}
+                  onChange={(e) => setNewGradeForm((p) => ({ ...p, studentId: e.target.value }))}
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-[#2D3B55] bg-white dark:bg-[#0F172A] text-[#1B263B] dark:text-white rounded-lg text-xs"
+                >
+                  {db.students.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({getClassName(s.classId)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                  Mata Pelajaran
+                </label>
+                <select
+                  value={newGradeForm.subjectId}
+                  onChange={(e) => setNewGradeForm((p) => ({ ...p, subjectId: e.target.value }))}
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-[#2D3B55] bg-white dark:bg-[#0F172A] text-[#1B263B] dark:text-white rounded-lg text-xs"
+                >
+                  {db.subjects.map((sub) => (
+                    <option key={sub.id} value={sub.id}>
+                      {sub.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                    Harian (30%)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={newGradeForm.dailyScore}
+                    onChange={(e) =>
+                      setNewGradeForm((p) => ({ ...p, dailyScore: Number(e.target.value) }))
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-[#2D3B55] bg-white dark:bg-[#0F172A] text-[#1B263B] dark:text-white rounded-lg font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                    Tugas (20%)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={newGradeForm.taskScore}
+                    onChange={(e) =>
+                      setNewGradeForm((p) => ({ ...p, taskScore: Number(e.target.value) }))
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-[#2D3B55] bg-white dark:bg-[#0F172A] text-[#1B263B] dark:text-white rounded-lg font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                    UTS (20%)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={newGradeForm.utsScore}
+                    onChange={(e) =>
+                      setNewGradeForm((p) => ({ ...p, utsScore: Number(e.target.value) }))
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-[#2D3B55] bg-white dark:bg-[#0F172A] text-[#1B263B] dark:text-white rounded-lg font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                    UAS (30%)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={newGradeForm.uasScore}
+                    onChange={(e) =>
+                      setNewGradeForm((p) => ({ ...p, uasScore: Number(e.target.value) }))
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-[#2D3B55] bg-white dark:bg-[#0F172A] text-[#1B263B] dark:text-white rounded-lg font-mono text-xs"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                  Catatan Kompetensi
+                </label>
+                <textarea
+                  rows={2}
+                  value={newGradeForm.teacherNote}
+                  onChange={(e) => setNewGradeForm((p) => ({ ...p, teacherNote: e.target.value }))}
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-[#2D3B55] bg-white dark:bg-[#0F172A] text-[#1B263B] dark:text-white rounded-lg text-xs"
+                />
+              </div>
+              <div className="pt-2 flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAddGradeOpen(false)}
+                  className="px-4 py-2.5 min-h-[40px] text-xs font-medium border border-slate-300 dark:border-[#2D3B55] text-[#1B263B] dark:text-slate-200 rounded-lg cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2.5 min-h-[40px] text-xs font-semibold bg-[#1B263B] dark:bg-[#D4AF37] text-white dark:text-[#0F172A] rounded-lg cursor-pointer"
+                >
+                  Simpan Nilai
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -670,13 +995,13 @@ export const AcademicModule: React.FC<AcademicModuleProps> = ({
         </div>
       )}
 
-      {/* Modal Add Schedule */}
+      {/* Modal Add / Edit Schedule */}
       {scheduleModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/65 p-4">
           <div className="bg-white dark:bg-[#1B263B] border border-slate-200 dark:border-[#2D3B55] rounded-xl max-w-md w-full max-h-[92dvh] overflow-y-auto p-6 shadow-xl">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-[#2D3B55]">
               <h3 className="text-base font-bold text-[#1B263B] dark:text-white">
-                Tambah Jadwal Pelajaran
+                {editingScheduleId ? 'Edit Jadwal Pelajaran' : 'Tambah Jadwal Pelajaran'}
               </h3>
               <button
                 type="button"
@@ -687,7 +1012,7 @@ export const AcademicModule: React.FC<AcademicModuleProps> = ({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={addSchedule} className="mt-4 space-y-3 text-sm">
+            <form onSubmit={saveSchedule} className="mt-4 space-y-3 text-sm">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
@@ -734,6 +1059,22 @@ export const AcademicModule: React.FC<AcademicModuleProps> = ({
                   {db.subjects.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                  Guru Pengampu
+                </label>
+                <select
+                  value={scheduleForm.teacherId}
+                  onChange={(e) => setScheduleForm((p) => ({ ...p, teacherId: e.target.value }))}
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-[#2D3B55] bg-white dark:bg-[#0F172A] text-[#1B263B] dark:text-white rounded-lg text-xs"
+                >
+                  {db.teachers.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.fullName}
                     </option>
                   ))}
                 </select>

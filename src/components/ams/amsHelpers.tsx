@@ -10,18 +10,67 @@ import {
 } from 'lucide-react';
 import type { AttendanceStatus, EvaluationStatus, UserRole } from '../../../shared/amsTypes.ts';
 
-export function getRolePermissions(role: UserRole) {
+export interface RolePermissions {
+  canViewDashboard: boolean;
+  canViewMaster: boolean;
+  canCrudMaster: boolean;
+  canViewTeachers: boolean;
+  canViewSchedule: boolean;
+  canEditSchedule: boolean;
+  canInputAttendance: boolean;
+  canDeleteAttendance: boolean;
+  canInputGrades: boolean;
+  canCrudGrades: boolean;
+  canValidateGrades: boolean;
+  canCrudHanca: boolean;
+  canCrudTahfidz: boolean;
+  canCrudMurojaah: boolean;
+  reportScope: 'full' | 'crud' | 'kelas_diampu' | 'tahfidz' | 'kelas' | 'rapor_only';
+  canExportReports: boolean;
+  canPrintRapor: boolean;
+  canEditRaporNotes: boolean;
+  canSyncGoogleDrive: boolean;
+}
+
+export function getRolePermissions(role: UserRole): RolePermissions {
   return {
-    canCrudMaster: role === 'admin',
-    canViewTeachers: role !== 'siswa',
-    canEditSchedule: role === 'admin',
-    canInputAttendance: role === 'admin' || role === 'guru',
-    canInputGrades: role === 'admin' || role === 'guru',
-    canValidateGrades: role === 'admin' || role === 'wali_kelas',
-    canInputHanca: role === 'admin' || role === 'guru' || role === 'wali_kelas',
-    canInputTahfidz: role === 'admin' || role === 'guru' || role === 'wali_kelas',
-    canExportReports: role !== 'siswa',
-    canPrintRapor: role === 'admin' || role === 'wali_kelas' || role === 'siswa',
+    canViewDashboard: true,
+    canViewMaster: role !== 'santri',
+    canCrudMaster: role === 'admin' || role === 'kepala_madrasah',
+    canViewTeachers: role !== 'santri',
+    canViewSchedule: true,
+    canEditSchedule: role === 'admin' || role === 'kepala_madrasah',
+    canInputAttendance: role !== 'santri',
+    canDeleteAttendance: role === 'admin' || role === 'kepala_madrasah',
+    canInputGrades:
+      role === 'admin' ||
+      role === 'kepala_madrasah' ||
+      role === 'guru_mapel' ||
+      role === 'wali_kelas',
+    canCrudGrades: role === 'admin' || role === 'kepala_madrasah',
+    canValidateGrades:
+      role === 'admin' || role === 'kepala_madrasah' || role === 'wali_kelas',
+    canCrudHanca: role === 'admin' || role === 'guru_tahfidz',
+    canCrudTahfidz: role === 'admin' || role === 'guru_tahfidz',
+    canCrudMurojaah: role === 'admin' || role === 'guru_tahfidz',
+    reportScope:
+      role === 'admin'
+        ? 'full'
+        : role === 'kepala_madrasah'
+          ? 'crud'
+          : role === 'guru_mapel'
+            ? 'kelas_diampu'
+            : role === 'guru_tahfidz'
+              ? 'tahfidz'
+              : role === 'wali_kelas'
+                ? 'kelas'
+                : 'rapor_only',
+    canExportReports: role !== 'santri',
+    canPrintRapor:
+      role === 'admin' || role === 'kepala_madrasah' || role === 'wali_kelas',
+    canEditRaporNotes:
+      role === 'admin' || role === 'kepala_madrasah' || role === 'wali_kelas',
+    canSyncGoogleDrive: role === 'admin' || role === 'kepala_madrasah',
   };
 }
 

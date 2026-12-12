@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Download, Printer } from 'lucide-react';
 import { APP_CONFIG } from '../../../shared/appConfig.ts';
 import {
   type ActiveSessionUser,
   type AmsDatabaseState,
   calculateFinalGrade,
+  calculateTahfidzScore,
   getPredicate,
 } from '../../../shared/amsTypes.ts';
 import { EvaluationBadge, exportToCsv, getRolePermissions } from './amsHelpers.tsx';
@@ -15,20 +16,33 @@ interface ReportsRaporModuleProps {
   currentUser: ActiveSessionUser;
 }
 
+type ReportSubTab = 'rapor' | 'kehadiran' | 'nilai' | 'tahfidz';
+
 export const ReportsRaporModule: React.FC<ReportsRaporModuleProps> = ({
   initialTab = 'rapor',
   db,
   currentUser,
 }) => {
   const perms = getRolePermissions(currentUser.role);
-  const [subTab, setSubTab] = useState<'rapor' | 'kehadiran' | 'nilai'>(
-    initialTab === 'rapor' ? 'rapor' : 'kehadiran'
+  const [subTab, setSubTab] = useState<ReportSubTab>(
+    initialTab === 'rapor' ? 'rapor' : perms.reportScope === 'tahfidz' ? 'tahfidz' : 'kehadiran'
   );
 
-  const availableStudents =
-    currentUser.role === 'siswa' && currentUser.linkedStudentId
-      ? db.students.filter((s) => s.id === currentUser.linkedStudentId)
-      : db.students;
+  // Scope available students strictly according to role
+  const availableStudents = (() => {
+    if (currentUser.role === 'santri' && currentUser.linkedStudentId) {
+      return db.students.filter((s) => s.id === currentUser.linkedStudentId);
+    }
+    if (perms.reportScope === 'kelas' && currentUser.linkedClassId) {
+      const scoped = db.students.filter((s) => s.classId === currentUser.linkedClassId);
+      return scoped.length > 0 ? scoped : db.students;
+    }
+    if (perms.reportScope === 'kelas_diampu' && currentUser.linkedClassId) {
+      const scoped = db.students.filter((s) => s.classId === currentUser.linkedClassId);
+      return scoped.length > 0 ? scoped : db.students;
+    }
+    return db.students;
+  })();
 
   const [selectedStudentId, setSelectedStudentId] = useState<string>(
     availableStudents[0]?.id ?? 's-1'
@@ -39,6 +53,40 @@ export const ReportsRaporModule: React.FC<ReportsRaporModuleProps> = ({
   const [promotionDecision, setPromotionDecision] = useState<string>(
     'Naik ke jenjang berikutnya / Melanjutkan target juz lanjutan'
   );
+
+  const visibleSubTabs: Array<{ id: ReportSubTab; label: string }> = (() => {
+    if (perms.reportScope === 'rapor_only') {
+      return [{ id: 'rapor', label: 'Rapor Digital' }];
+    }
+    if (perms.reportScope === 'tahfidz') {
+      return [
+        { id: 'rapor', label: 'Rapor Digital (View)' },
+        { id: 'tahfidz', label: "Laporan Tahfidz & Muroja'ah" },
+      ];
+    }
+    if (perms.reportScope === 'kelas_diampu') {
+      return [
+        { id: 'rapor', label: 'Rapor Digital (View)' },
+        { id: 'kehadiran', label: 'Kehadiran Kelas Diampu' },
+        { id: 'nilai', label: 'Nilai Mapel Diampu' },
+      ];
+    }
+    return [
+      { id: 'rapor', label: perms.reportScope === 'kelas' ? 'Rapor Digital (Cetak)' : 'Rapor Digital' },
+      { id: 'kehadiran', label: perms.reportScope === 'kelas' ? 'Laporan Kehadiran Kelas' : 'Laporan Kehadiran' },
+      { id: 'nilai', label: perms.reportScope === 'kelas' ? 'Laporan Nilai Kelas' : 'Laporan Nilai' },
+      { id: 'tahfidz', label: "Laporan Tahfidz & Muroja'ah" },
+    ];
+  })();
+
+  useEffect(() => {
+    if (!visibleSubTabs.some((t) => t.id === subTab)) {
+      setSubTab(visibleSubTabs[0]?.id ?? 'rapor');
+    }
+    if (!availableStudents.some((s) => s.id === selectedStudentId)) {
+      setSelectedStudentId(availableStudents[0]?.id ?? 's-1');
+    }
+  }, [currentUser.role, currentUser.linkedStudentId, currentUser.linkedClassId]);
 
   const student = availableStudents.find((s) => s.id === selectedStudentId) ?? availableStudents[0];
   const studentClass = db.classes.find((c) => c.id === student?.classId);
@@ -58,7 +106,7 @@ export const ReportsRaporModule: React.FC<ReportsRaporModuleProps> = ({
     Terlambat: studentAttendance.filter((a) => a.status === 'Terlambat').length,
   };
 
-  // Attendance summary per student for Laporan Kehadiran
+  // Attendance summary scoped to availableStudents
   const attendanceReportRows = availableStudents.map((s) => {
     const records = db.attendance.filter((a) => a.studentId === s.id);
     const hadir = records.filter((r) => r.status === 'Hadir').length;
@@ -69,6 +117,25 @@ export const ReportsRaporModule: React.FC<ReportsRaporModuleProps> = ({
     const pct = records.length > 0 ? Math.round((hadir / records.length) * 100) : 100;
     return { student: s, hadir, izin, sakit, alpha, terlambat, pct };
   });
+
+  // Grades report scoped by role
+  const scopedReportGrades = db.grades.filter((g) => {
+    const inStudents = availableStudents.some((s) => s.id === g.studentId);
+    if (!inStudents) return false;
+    if (
+      perms.reportScope === 'kelas_diampu' &&
+      currentUser.linkedSubjectIds &&
+      currentUser.linkedSubjectIds.length > 0
+    ) {
+      return currentUser.linkedSubjectIds.includes(g.subjectId);
+    }
+    return true;
+  });
+
+  // Tahfidz & Muroja'ah report scoped by availableStudents
+  const scopedTahfidzRecords = db.tahfidzRecords.filter((t) =>
+    availableStudents.some((s) => s.id === t.studentId)
+  );
 
   const getSubject = (id: string) => db.subjects.find((s) => s.id === id);
 
@@ -81,48 +148,27 @@ export const ReportsRaporModule: React.FC<ReportsRaporModuleProps> = ({
             Laporan Akademik & Rapor Digital
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
-            Ekspor laporan kehadiran/nilai ke Excel (CSV) serta cetak Rapor Digital terintegrasi.
+            {perms.reportScope === 'rapor_only'
+              ? 'Lihat rapor hasil belajar semester santri secara digital.'
+              : 'Rekap laporan sesuai hak akses peran serta Rapor Digital terintegrasi.'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-[#0F172A] rounded-lg w-full lg:w-auto">
-          <button
-            type="button"
-            onClick={() => setSubTab('rapor')}
-            className={`px-3 py-2 min-h-[38px] text-xs font-medium rounded-md cursor-pointer flex-1 sm:flex-none whitespace-nowrap transition-colors ${
-              subTab === 'rapor'
-                ? 'bg-[#1B263B] dark:bg-[#D4AF37] text-white dark:text-[#0F172A] font-semibold'
-                : 'text-slate-600 dark:text-slate-300 hover:text-[#1B263B] dark:hover:text-white'
-            }`}
-          >
-            Rapor Digital
-          </button>
-          {currentUser.role !== 'siswa' && (
-            <>
-              <button
-                type="button"
-                onClick={() => setSubTab('kehadiran')}
-                className={`px-3 py-2 min-h-[38px] text-xs font-medium rounded-md cursor-pointer flex-1 sm:flex-none whitespace-nowrap transition-colors ${
-                  subTab === 'kehadiran'
-                    ? 'bg-[#1B263B] dark:bg-[#D4AF37] text-white dark:text-[#0F172A] font-semibold'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-[#1B263B] dark:hover:text-white'
-                }`}
-              >
-                Laporan Kehadiran
-              </button>
-              <button
-                type="button"
-                onClick={() => setSubTab('nilai')}
-                className={`px-3 py-2 min-h-[38px] text-xs font-medium rounded-md cursor-pointer flex-1 sm:flex-none whitespace-nowrap transition-colors ${
-                  subTab === 'nilai'
-                    ? 'bg-[#1B263B] dark:bg-[#D4AF37] text-white dark:text-[#0F172A] font-semibold'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-[#1B263B] dark:hover:text-white'
-                }`}
-              >
-                Laporan Nilai
-              </button>
-            </>
-          )}
+          {visibleSubTabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setSubTab(tab.id)}
+              className={`px-3 py-2 min-h-[38px] text-xs font-medium rounded-md cursor-pointer flex-1 sm:flex-none whitespace-nowrap transition-colors ${
+                subTab === tab.id
+                  ? 'bg-[#1B263B] dark:bg-[#D4AF37] text-white dark:text-[#0F172A] font-semibold'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-[#1B263B] dark:hover:text-white'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -147,7 +193,7 @@ export const ReportsRaporModule: React.FC<ReportsRaporModuleProps> = ({
               </select>
             </div>
 
-            {perms.canPrintRapor && (
+            {perms.canPrintRapor ? (
               <button
                 type="button"
                 onClick={() => window.print()}
@@ -156,6 +202,10 @@ export const ReportsRaporModule: React.FC<ReportsRaporModuleProps> = ({
                 <Printer className="w-4 h-4 text-[#D4AF37] dark:text-[#0F172A] shrink-0" />
                 <span>Cetak / Simpan PDF Rapor</span>
               </button>
+            ) : (
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Mode View (Cetak hanya oleh Admin, Kepala Madrasah, atau Wali Kelas)
+              </span>
             )}
           </div>
 
@@ -420,7 +470,7 @@ export const ReportsRaporModule: React.FC<ReportsRaporModuleProps> = ({
                 <p className="font-semibold text-[#1B263B] dark:text-white print:text-[#1B263B] mb-1">
                   Catatan Wali Kelas
                 </p>
-                {currentUser.role === 'admin' || currentUser.role === 'wali_kelas' ? (
+                {perms.canEditRaporNotes ? (
                   <textarea
                     rows={2}
                     value={homeroomNote}
@@ -437,7 +487,7 @@ export const ReportsRaporModule: React.FC<ReportsRaporModuleProps> = ({
                 <p className="font-semibold text-[#1B263B] dark:text-white print:text-[#1B263B] mb-1">
                   Keputusan Kenaikan Kelas
                 </p>
-                {currentUser.role === 'admin' || currentUser.role === 'wali_kelas' ? (
+                {perms.canEditRaporNotes ? (
                   <input
                     type="text"
                     value={promotionDecision}
@@ -562,36 +612,42 @@ export const ReportsRaporModule: React.FC<ReportsRaporModuleProps> = ({
         <div className="bg-white dark:bg-[#1B263B] border border-slate-200 dark:border-[#2D3B55] rounded-xl p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-base font-bold text-[#1B263B] dark:text-white">
-              Laporan Nilai Akademik Lengkap
+              {perms.reportScope === 'kelas_diampu'
+                ? 'Laporan Nilai Mata Pelajaran Diampu'
+                : perms.reportScope === 'kelas'
+                  ? 'Laporan Nilai Kelas'
+                  : 'Laporan Nilai Akademik Lengkap'}
             </h2>
-            <button
-              type="button"
-              onClick={() =>
-                exportToCsv(
-                  'laporan_nilai_insan_al_mukaromah.csv',
-                  ['Santri', 'Mata Pelajaran', 'Harian', 'Tugas', 'UTS', 'UAS', 'Akhir', 'Predikat', 'KKM'],
-                  db.grades.map((g) => {
-                    const sub = getSubject(g.subjectId);
-                    const finalScore = calculateFinalGrade(g);
-                    return [
-                      db.students.find((s) => s.id === g.studentId)?.name ?? '-',
-                      sub?.name ?? '-',
-                      g.dailyScore,
-                      g.taskScore,
-                      g.utsScore,
-                      g.uasScore,
-                      finalScore,
-                      getPredicate(finalScore),
-                      sub?.kkm ?? 75,
-                    ];
-                  })
-                )
-              }
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[40px] text-xs font-semibold bg-[#1B263B] dark:bg-[#D4AF37] text-white dark:text-[#0F172A] rounded-lg cursor-pointer whitespace-nowrap w-full sm:w-auto"
-            >
-              <Download className="w-3.5 h-3.5 shrink-0" />
-              <span>Export Excel (CSV)</span>
-            </button>
+            {perms.canExportReports && (
+              <button
+                type="button"
+                onClick={() =>
+                  exportToCsv(
+                    'laporan_nilai_insan_al_mukaromah.csv',
+                    ['Santri', 'Mata Pelajaran', 'Harian', 'Tugas', 'UTS', 'UAS', 'Akhir', 'Predikat', 'KKM'],
+                    scopedReportGrades.map((g) => {
+                      const sub = getSubject(g.subjectId);
+                      const finalScore = calculateFinalGrade(g);
+                      return [
+                        db.students.find((s) => s.id === g.studentId)?.name ?? '-',
+                        sub?.name ?? '-',
+                        g.dailyScore,
+                        g.taskScore,
+                        g.utsScore,
+                        g.uasScore,
+                        finalScore,
+                        getPredicate(finalScore),
+                        sub?.kkm ?? 75,
+                      ];
+                    })
+                  )
+                }
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[40px] text-xs font-semibold bg-[#1B263B] dark:bg-[#D4AF37] text-white dark:text-[#0F172A] rounded-lg cursor-pointer whitespace-nowrap w-full sm:w-auto"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>Export Excel (CSV)</span>
+              </button>
+            )}
           </div>
           <div className="overflow-x-auto border border-slate-200 dark:border-[#2D3B55] rounded-lg">
             <table className="w-full text-left border-collapse text-sm">
@@ -608,7 +664,7 @@ export const ReportsRaporModule: React.FC<ReportsRaporModuleProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-[#2D3B55]">
-                {db.grades.map((g) => {
+                {scopedReportGrades.map((g) => {
                   const sub = getSubject(g.subjectId);
                   const finalScore = calculateFinalGrade(g);
                   return (
@@ -636,6 +692,87 @@ export const ReportsRaporModule: React.FC<ReportsRaporModuleProps> = ({
                       </td>
                       <td className="py-3 px-4 font-mono font-bold text-center text-[#B59024] dark:text-[#D4AF37]">
                         {getPredicate(finalScore)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* LAPORAN TAHFIDZ & MUROJA'AH */}
+      {subTab === 'tahfidz' && (
+        <div className="bg-white dark:bg-[#1B263B] border border-slate-200 dark:border-[#2D3B55] rounded-xl p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-base font-bold text-[#1B263B] dark:text-white">
+              Laporan Setoran Tahfidz & Muroja’ah
+            </h2>
+            {perms.canExportReports && (
+              <button
+                type="button"
+                onClick={() =>
+                  exportToCsv(
+                    'laporan_tahfidz_murojaah_insan_al_mukaromah.csv',
+                    ['Tanggal', 'Santri', 'Jenis', 'Juz', 'Surah', 'Ayat', 'Skor', 'Predikat', 'Evaluasi'],
+                    scopedTahfidzRecords.map((t) => {
+                      const score = calculateTahfidzScore(t);
+                      return [
+                        t.date,
+                        db.students.find((s) => s.id === t.studentId)?.name ?? '-',
+                        t.depositType,
+                        t.juz,
+                        t.surah,
+                        `${t.verseStart}-${t.verseEnd}`,
+                        score.toFixed(1),
+                        getPredicate(score),
+                        t.evaluation,
+                      ];
+                    })
+                  )
+                }
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[40px] text-xs font-semibold bg-[#1B263B] dark:bg-[#D4AF37] text-white dark:text-[#0F172A] rounded-lg cursor-pointer whitespace-nowrap w-full sm:w-auto"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>Export Excel (CSV)</span>
+              </button>
+            )}
+          </div>
+          <div className="overflow-x-auto border border-slate-200 dark:border-[#2D3B55] rounded-lg">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="bg-slate-50 dark:bg-[#0F172A] border-b border-slate-200 dark:border-[#2D3B55] text-xs text-slate-500 dark:text-slate-400">
+                  <th className="py-3 px-4 font-medium">Tanggal</th>
+                  <th className="py-3 px-4 font-medium">Santri</th>
+                  <th className="py-3 px-4 font-medium">Jenis</th>
+                  <th className="py-3 px-4 font-medium">Juz & Surah</th>
+                  <th className="py-3 px-4 font-medium text-right">Skor</th>
+                  <th className="py-3 px-4 font-medium">Evaluasi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-[#2D3B55]">
+                {scopedTahfidzRecords.map((item) => {
+                  const score = calculateTahfidzScore(item);
+                  return (
+                    <tr key={item.id} className="hover:bg-slate-50 dark:hover:bg-[#0F172A]/60">
+                      <td className="py-3 px-4 font-mono tabular-nums text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                        {item.date}
+                      </td>
+                      <td className="py-3 px-4 font-semibold text-[#1B263B] dark:text-white whitespace-nowrap">
+                        {db.students.find((s) => s.id === item.studentId)?.name ?? '-'}
+                      </td>
+                      <td className="py-3 px-4 text-xs text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                        {item.depositType}
+                      </td>
+                      <td className="py-3 px-4 text-xs text-slate-700 dark:text-slate-200">
+                        Juz {item.juz} · {item.surah} ({item.verseStart}–{item.verseEnd})
+                      </td>
+                      <td className="py-3 px-4 font-mono tabular-nums text-xs font-bold text-right text-[#1B263B] dark:text-[#D4AF37]">
+                        {score.toFixed(1)} ({getPredicate(score)})
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <EvaluationBadge status={item.evaluation} />
                       </td>
                     </tr>
                   );

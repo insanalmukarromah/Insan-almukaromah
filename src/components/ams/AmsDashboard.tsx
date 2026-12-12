@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Users,
   GraduationCap,
@@ -7,25 +7,103 @@ import {
   CheckCircle2,
   AlertCircle,
   RotateCcw,
+  Plus,
+  Pencil,
+  Trash2,
+  X,
 } from 'lucide-react';
 import {
+  ROLE_LABELS,
   type ActiveSessionUser,
   type AmsDatabaseState,
+  type AnnouncementItem,
   calculateFinalGrade,
 } from '../../../shared/amsTypes.ts';
-import { EvaluationBadge } from './amsHelpers.tsx';
+import { SafeImage } from '../SafeImage.tsx';
+import { EvaluationBadge, getRolePermissions } from './amsHelpers.tsx';
 
 interface AmsDashboardProps {
   db: AmsDatabaseState;
   currentUser: ActiveSessionUser;
   onNavigateTab: (tab: string) => void;
+  onUpdateDb?: (updater: (prev: AmsDatabaseState) => AmsDatabaseState, auditAction?: string) => void;
 }
 
 export const AmsDashboard: React.FC<AmsDashboardProps> = ({
   db,
   currentUser,
   onNavigateTab,
+  onUpdateDb,
 }) => {
+  const perms = getRolePermissions(currentUser.role);
+  const canManageAnnouncements = Boolean(onUpdateDb && perms.canCrudMaster);
+
+  const [annModalOpen, setAnnModalOpen] = useState(false);
+  const [editingAnnId, setEditingAnnId] = useState<string | null>(null);
+  const [annForm, setAnnForm] = useState<Omit<AnnouncementItem, 'id'>>({
+    title: '',
+    date: new Date().toISOString().slice(0, 10),
+    author: currentUser.name,
+    summary: '',
+  });
+
+  const openAddAnnouncement = () => {
+    setEditingAnnId(null);
+    setAnnForm({
+      title: '',
+      date: new Date().toISOString().slice(0, 10),
+      author: currentUser.name,
+      summary: '',
+    });
+    setAnnModalOpen(true);
+  };
+
+  const openEditAnnouncement = (ann: AnnouncementItem) => {
+    setEditingAnnId(ann.id);
+    setAnnForm({
+      title: ann.title,
+      date: ann.date,
+      author: ann.author,
+      summary: ann.summary,
+    });
+    setAnnModalOpen(true);
+  };
+
+  const saveAnnouncement = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onUpdateDb || !annForm.title.trim()) return;
+    if (editingAnnId) {
+      onUpdateDb(
+        (prev) => ({
+          ...prev,
+          announcements: prev.announcements.map((a) =>
+            a.id === editingAnnId ? { id: a.id, ...annForm } : a
+          ),
+        }),
+        `Memperbarui pengumuman "${annForm.title}"`
+      );
+    } else {
+      onUpdateDb(
+        (prev) => ({
+          ...prev,
+          announcements: [{ id: `ann-${Date.now()}`, ...annForm }, ...prev.announcements],
+        }),
+        `Menambahkan pengumuman "${annForm.title}"`
+      );
+    }
+    setAnnModalOpen(false);
+  };
+
+  const deleteAnnouncement = (id: string, title: string) => {
+    if (!onUpdateDb) return;
+    onUpdateDb(
+      (prev) => ({
+        ...prev,
+        announcements: prev.announcements.filter((a) => a.id !== id),
+      }),
+      `Menghapus pengumuman "${title}"`
+    );
+  };
   const totalPresent = db.attendance.filter((a) => a.status === 'Hadir').length;
   const attendanceRate =
     db.attendance.length > 0 ? Math.round((totalPresent / db.attendance.length) * 100) : 100;
@@ -99,38 +177,50 @@ export const AmsDashboard: React.FC<AmsDashboardProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Header Banner */}
+      {/* Header Banner with Circular Profile Photo beside Name and Role */}
       <div className="bg-white dark:bg-[#1B263B] border border-[#E2E8F0] dark:border-[#2D3B55] rounded-xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <p className="text-xs font-medium text-[#B59024] dark:text-[#D4AF37]">
-            {currentUser.title} · Tahun Ajaran 2026/2027
-          </p>
-          <h1 className="text-xl sm:text-2xl font-bold text-[#1B263B] dark:text-white mt-1">
-            Selamat Datang, {currentUser.name}
-          </h1>
-          <p className="text-sm text-[#475569] dark:text-slate-300 mt-1">
-            Ringkasan operasional akademik, evaluasi hanca Al-Qur’an, dan progres tahfidz santri.
-          </p>
+        <div className="flex items-center gap-4 min-w-0">
+          <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full overflow-hidden border-2 border-[#D4AF37] bg-[#0F172A] shrink-0">
+            <SafeImage
+              src={currentUser.avatar}
+              alt={currentUser.name}
+              title={currentUser.name}
+              className="w-full h-full object-cover"
+            />
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-[#B59024] dark:text-[#D4AF37] truncate">
+              {ROLE_LABELS[currentUser.role]} · {currentUser.title} · 2026/2027
+            </p>
+            <h1 className="text-lg sm:text-2xl font-bold text-[#1B263B] dark:text-white mt-0.5 truncate">
+              Selamat Datang, {currentUser.name}
+            </h1>
+            <p className="text-xs sm:text-sm text-[#475569] dark:text-slate-300 mt-0.5">
+              Ringkasan operasional akademik, evaluasi hanca Al-Qur’an, tahfidz, dan muroja’ah santri.
+            </p>
+          </div>
         </div>
+
         <div className="flex flex-wrap gap-2 shrink-0">
-          {currentUser.role !== 'siswa' ? (
-            <>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('hanca')}
-                className="min-h-[42px] px-4 py-2 text-xs font-semibold bg-[#1B263B] dark:bg-[#D4AF37] text-white dark:text-[#0F172A] rounded-lg hover:bg-[#0F172A] dark:hover:bg-white transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Input Hanca Bacaan
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('tahfidz')}
-                className="min-h-[42px] px-4 py-2 text-xs font-semibold bg-white dark:bg-[#0F172A] border border-slate-300 dark:border-[#2D3B55] text-[#1B263B] dark:text-white rounded-lg hover:border-[#1B263B] dark:hover:border-[#D4AF37] transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Input Setoran Tahfidz
-              </button>
-            </>
-          ) : (
+          {perms.canCrudHanca && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('hanca')}
+              className="min-h-[42px] px-4 py-2 text-xs font-semibold bg-[#1B263B] dark:bg-[#D4AF37] text-white dark:text-[#0F172A] rounded-lg hover:bg-[#0F172A] dark:hover:bg-white transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Input Hanca Bacaan
+            </button>
+          )}
+          {perms.canCrudTahfidz && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('tahfidz')}
+              className="min-h-[42px] px-4 py-2 text-xs font-semibold bg-white dark:bg-[#0F172A] border border-slate-300 dark:border-[#2D3B55] text-[#1B263B] dark:text-white rounded-lg hover:border-[#1B263B] dark:hover:border-[#D4AF37] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Input Setoran Tahfidz
+            </button>
+          )}
+          {currentUser.role === 'santri' && (
             <button
               type="button"
               onClick={() => onNavigateTab('rapor')}
@@ -139,11 +229,22 @@ export const AmsDashboard: React.FC<AmsDashboardProps> = ({
               Lihat Rapor Digital
             </button>
           )}
+          {(currentUser.role === 'guru_mapel' ||
+            currentUser.role === 'wali_kelas' ||
+            currentUser.role === 'kepala_madrasah') && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('akademik')}
+              className="min-h-[42px] px-4 py-2 text-xs font-semibold bg-[#1B263B] dark:bg-[#D4AF37] text-white dark:text-[#0F172A] rounded-lg hover:bg-[#0F172A] dark:hover:bg-white transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Kelola Absensi & Nilai
+            </button>
+          )}
         </div>
       </div>
 
       {/* Role-specific KPI Strip */}
-      {currentUser.role === 'siswa' ? (
+      {currentUser.role === 'santri' ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white dark:bg-[#1B263B] border border-[#E2E8F0] dark:border-[#2D3B55] rounded-xl p-5">
             <p className="text-xs text-slate-500 dark:text-slate-300">Rata-rata Nilai Akademik</p>
@@ -366,7 +467,7 @@ export const AmsDashboard: React.FC<AmsDashboardProps> = ({
               onClick={() => onNavigateTab('akademik')}
               className="text-xs font-semibold text-[#B59024] dark:text-[#D4AF37] hover:underline cursor-pointer"
             >
-              Kelola Jadwal →
+              {perms.canEditSchedule ? 'Kelola Jadwal →' : 'Lihat Jadwal →'}
             </button>
           </div>
           <div className="overflow-x-auto">
@@ -405,26 +506,151 @@ export const AmsDashboard: React.FC<AmsDashboardProps> = ({
         </div>
 
         <div className="lg:col-span-5 bg-white dark:bg-[#1B263B] border border-[#E2E8F0] dark:border-[#2D3B55] rounded-xl p-5 sm:p-6">
-          <h2 className="text-base font-bold text-[#1B263B] dark:text-white mb-4">
-            Pengumuman Akademik
-          </h2>
+          <div className="flex items-center justify-between gap-2 mb-4">
+            <h2 className="text-base font-bold text-[#1B263B] dark:text-white">
+              Pengumuman Akademik
+            </h2>
+            {canManageAnnouncements && (
+              <button
+                type="button"
+                onClick={openAddAnnouncement}
+                className="inline-flex items-center gap-1 px-2.5 min-h-[34px] text-xs font-semibold bg-[#1B263B] dark:bg-[#D4AF37] text-white dark:text-[#0F172A] rounded-lg cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Tambah</span>
+              </button>
+            )}
+          </div>
           <div className="divide-y divide-[#E2E8F0] dark:divide-[#2D3B55]">
-            {db.announcements.map((ann) => (
-              <div key={ann.id} className="py-3.5 first:pt-0 last:pb-0">
-                <p className="text-xs font-mono tabular-nums text-[#B59024] dark:text-[#D4AF37]">
-                  {ann.date} · {ann.author}
-                </p>
-                <h3 className="text-sm font-semibold text-[#1B263B] dark:text-white mt-1">
-                  {ann.title}
-                </h3>
-                <p className="text-xs text-[#475569] dark:text-slate-300 mt-1 leading-relaxed">
-                  {ann.summary}
-                </p>
-              </div>
-            ))}
+            {db.announcements.length === 0 ? (
+              <p className="py-4 text-xs text-slate-500">Belum ada pengumuman akademik.</p>
+            ) : (
+              db.announcements.map((ann) => (
+                <div key={ann.id} className="py-3.5 first:pt-0 last:pb-0">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-mono tabular-nums text-[#B59024] dark:text-[#D4AF37]">
+                        {ann.date} · {ann.author}
+                      </p>
+                      <h3 className="text-sm font-semibold text-[#1B263B] dark:text-white mt-1">
+                        {ann.title}
+                      </h3>
+                    </div>
+                    {canManageAnnouncements && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openEditAnnouncement(ann)}
+                          title="Edit pengumuman"
+                          className="p-1.5 text-slate-400 hover:text-[#1B263B] dark:hover:text-[#D4AF37] cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteAnnouncement(ann.id, ann.title)}
+                          title="Hapus pengumuman"
+                          className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-xs text-[#475569] dark:text-slate-300 mt-1 leading-relaxed">
+                    {ann.summary}
+                  </p>
+                </div>
+              ))
+            )}
           </div>
         </div>
       </div>
+
+      {/* Add / Edit Announcement Modal */}
+      {annModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/70 p-3 sm:p-4">
+          <div className="bg-white dark:bg-[#1B263B] border border-[#E2E8F0] dark:border-[#2D3B55] rounded-xl max-w-md w-full max-h-[92dvh] overflow-y-auto p-6 shadow-xl">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0] dark:border-[#2D3B55]">
+              <h3 className="text-base font-bold text-[#1B263B] dark:text-white">
+                {editingAnnId ? 'Edit Pengumuman Akademik' : 'Tambah Pengumuman Akademik'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setAnnModalOpen(false)}
+                className="p-2 text-slate-400 hover:text-[#1B263B] dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={saveAnnouncement} className="mt-4 space-y-3 text-sm">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                  Judul Pengumuman
+                </label>
+                <input
+                  required
+                  value={annForm.title}
+                  onChange={(e) => setAnnForm((p) => ({ ...p, title: e.target.value }))}
+                  className="w-full min-h-[42px] px-3 py-2 bg-white dark:bg-[#0F172A] text-[#1B263B] dark:text-white border border-slate-300 dark:border-[#2D3B55] rounded-lg"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                    Tanggal
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={annForm.date}
+                    onChange={(e) => setAnnForm((p) => ({ ...p, date: e.target.value }))}
+                    className="w-full min-h-[42px] px-3 py-2 bg-white dark:bg-[#0F172A] text-[#1B263B] dark:text-white border border-slate-300 dark:border-[#2D3B55] rounded-lg font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                    Penulis
+                  </label>
+                  <input
+                    required
+                    value={annForm.author}
+                    onChange={(e) => setAnnForm((p) => ({ ...p, author: e.target.value }))}
+                    className="w-full min-h-[42px] px-3 py-2 bg-white dark:bg-[#0F172A] text-[#1B263B] dark:text-white border border-slate-300 dark:border-[#2D3B55] rounded-lg text-xs"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                  Isi Ringkas Pengumuman
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={annForm.summary}
+                  onChange={(e) => setAnnForm((p) => ({ ...p, summary: e.target.value }))}
+                  className="w-full px-3 py-2 bg-white dark:bg-[#0F172A] text-[#1B263B] dark:text-white border border-slate-300 dark:border-[#2D3B55] rounded-lg text-xs"
+                />
+              </div>
+              <div className="pt-3 flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAnnModalOpen(false)}
+                  className="min-h-[42px] px-4 py-2 text-xs font-medium border border-slate-300 dark:border-[#2D3B55] text-[#1B263B] dark:text-slate-200 rounded-lg cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="min-h-[42px] px-4 py-2 text-xs font-semibold bg-[#1B263B] dark:bg-[#D4AF37] text-white dark:text-[#0F172A] rounded-lg cursor-pointer"
+                >
+                  Simpan Pengumuman
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
